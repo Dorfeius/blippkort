@@ -692,6 +692,12 @@ function mergeData(r) {                    // slå ihop registret med det som fi
 let known = null;                          // senast hämtade version: { etag, sha, text }
 const ghCall = (method, body, etag) => fetch(`https://api.github.com/repos/${gh.repo}/contents/${GH_FILE}`, { method, body, cache: "no-store",
   headers: { Authorization: "Bearer " + gh.token, Accept: "application/vnd.github+json", ...(etag ? { "If-None-Match": etag } : {}) } });
+async function ghProblem(res) {            // säg vad som är fel och vad man ska göra, inte bara att det inte gick
+  let why = ""; try { why = (await res.json()).message || ""; } catch {}
+  if (/rate limit/i.test(why)) return new Error("GitHub tar en paus för många frågor. Försöker igen om en stund.");
+  if (res.status === 401) return new Error("Koden som är sparad här är fel eller gäller inte längre. Tryck Byt kod och skapa en ny.");
+  return new Error("Koden har inte rätt att använda registret. Tryck Byt kod och skapa en ny via länken." + (why ? " (GitHub: " + why + ")" : ""));
+}
 async function sync() {
   if (!gh || !(secret || role)) return;
   if (syncing) { syncAgain = true; return; }
@@ -710,14 +716,14 @@ async function sync() {
       }
       else if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0")
         throw new Error("GitHub tar en paus för många frågor. Försöker igen om en stund.");
-      else if (res.status === 401 || res.status === 403) throw new Error("GitHub godkände inte åtkomstnyckeln");
+      else if (res.status === 401 || res.status === 403) throw await ghProblem(res);
       else if (res.status !== 404) throw new Error("GitHub svarade " + res.status);
       const text = JSON.stringify(snapshot());
       if (text === remote) break;
       const put = await ghCall("PUT", JSON.stringify({ message: "Blippkort: uppdatera registret", content: b64e(text), sha }));
       if (put.ok) { known = null; break; }     // nästa fråga hämtar den nya versionen och dess märkning
       if (put.status === 404) throw new Error("Hittar inte förrådet. Kontrollera namnet och att nyckeln har skrivrätt.");
-      if (put.status === 401 || put.status === 403) throw new Error("Åtkomstnyckeln saknar skrivrätt (Contents: Read and write)");
+      if (put.status === 401 || put.status === 403) throw await ghProblem(put);
       if (i >= 3 || (put.status !== 409 && put.status !== 422)) throw new Error("GitHub svarade " + put.status);
     }
     setCloud("ok", "Synkat " + new Date().toLocaleTimeString("sv-SE", { timeStyle: "short" }));
@@ -747,7 +753,8 @@ function vSync() {
     <p><b id="syncInfo">${esc(syncInfo)}</b></p>
     <p class="muted">Sparas i ${esc(gh.repo)} (privat)${gh.who ? " · du är " + esc(gh.who) : ""}.</p>
     <div class="row"><button class="primary" onclick="show({name:'share'})">➕ Lägg till en enhet</button>
-      <button onclick="sync()">Synka nu</button><button class="danger" onclick="unlinkSync()">Koppla från</button></div></div>
+      <button onclick="sync()">Synka nu</button><button onclick="unlinkSync(true)">Byt kod</button>
+      <button class="danger" onclick="unlinkSync()">Koppla från</button></div></div>
     <button onclick="show({name:'menu'})">Tillbaka</button>`;
   return `<div class="panel"><h3>☁️ Koppla registret</h3>
     <p class="muted">Görs en gång, på den här mobilen. Andra enheter lägger du sedan till med en länk.</p>
@@ -819,8 +826,8 @@ function useLink() {                      // körs när sidan öppnas via en så
   history.replaceState(null, "", location.pathname);       // låt inte koden ligga kvar i adressfältet
 }
 
-function unlinkSync() {
-  if (!confirm("Koppla från registret på den här enheten? Filen på GitHub ligger kvar.")) return;
+function unlinkSync(swap) {
+  if (!swap && !confirm("Koppla från registret på den här enheten? Filen på GitHub ligger kvar.")) return;
   gh = null; known = null; try { localStorage.removeItem("bk_gh"); } catch {} setCloud("", ""); show(view);
 }
 

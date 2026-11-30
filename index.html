@@ -132,6 +132,28 @@
   }
   .armed .what { white-space:normal; }
   .link { color:var(--accent); font-weight:800; }
+  /* bankkortet */
+  .bank { position:relative; overflow:hidden; color:#fff; border-radius:28px; padding:20px 22px 22px; margin:16px 0 14px;
+          background:linear-gradient(135deg,#1c1147 0%,#4a2fd1 55%,#c94fd8 100%); box-shadow:0 16px 36px rgba(60,30,150,.35);
+          animation:pop .4s cubic-bezier(.2,1.4,.4,1) both; }
+  .bank::after { content:""; position:absolute; right:-70px; top:-80px; width:240px; height:240px; border-radius:50%; background:rgba(255,255,255,.10); }
+  .bank::before { content:""; position:absolute; right:30px; bottom:-110px; width:220px; height:220px; border-radius:50%; background:rgba(255,255,255,.07); }
+  .bank-top { display:flex; justify-content:space-between; align-items:center; position:relative; z-index:1; font-weight:900; letter-spacing:2px; font-size:14px; opacity:.95; }
+  .bank-top .chip { letter-spacing:0; }
+  .bank-chip { width:46px; height:34px; border-radius:8px; margin:18px 0 10px; position:relative; z-index:1;
+               background:linear-gradient(135deg,#ffe08a,#e2a93b); box-shadow:inset 0 0 0 2px rgba(0,0,0,.12); }
+  .bank-label { position:relative; z-index:1; font-size:14px; text-transform:uppercase; letter-spacing:2px; opacity:.8; }
+  .bank-bal { position:relative; z-index:1; display:flex; align-items:baseline; gap:10px; line-height:1; }
+  .bank-bal b { font-size:84px; font-weight:900; letter-spacing:-3px; } .bank-bal span { font-size:44px; }
+  .bank-adj { position:relative; z-index:1; display:flex; gap:10px; margin-top:16px; align-items:center; }
+  .bank-adj button { background:rgba(255,255,255,.2); color:#fff; box-shadow:none; min-width:64px; font-size:20px; }
+  .bank-adj .badge { position:static; font-size:20px; background:#fff; color:#4a2fd1; box-shadow:none; order:9; margin-left:auto; }
+  .still .bank { animation:none; }
+  .shop { display:grid; gap:10px; }
+  .shop > * { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:14px 16px; border-radius:18px; font-size:19px; }
+  .shop > div { border:2px solid var(--line); } .shop > .off { opacity:.45; }
+  .shop-i { font-size:26px; width:34px; text-align:center; } .shop-n { flex:1; font-weight:800; }
+  .shop-p { font-weight:900; white-space:nowrap; } .shop-p small { font-weight:600; opacity:.7; }
   .choices { display:grid; gap:12px; } .choices button { font-size:20px; padding:16px 18px; text-align:left; }
   #shield { position:fixed; inset:0; z-index:50; touch-action:none; -webkit-user-select:none; user-select:none;
             display:flex; align-items:flex-end; justify-content:center; padding:0 16px 28px; }
@@ -168,17 +190,16 @@
 /* Saldot ligger på själva kortet. Sidan har ingen server och skickar ingenting någonstans.
    Admin-mobilen sparar hemlig nyckel, pennnivåer och en namnlös kopia per kortnummer lokalt. */
 const MIME = "application/x-bk";
-const DEFAULT_LEVELS = [{ name: "Blyertspenna", cost: 0 }, { name: "Stiftpenna", cost: 5 },
-                        { name: "Gelpenna", cost: 10 }, { name: "Guldpenna", cost: 15 }];
+const DEFAULT_SHOP = [{ icon: "✏️", name: "Penna", price: 1 }, { icon: "🧽", name: "Sudd", price: 2 },
+  { icon: "🖊️", name: "Stiftpenna", price: 5 }, { icon: "🖋️", name: "Gelpenna", price: 10 }, { icon: "🏆", name: "Guldpenna", price: 15 }];
 const ICON = { s: "⭐", e: "🧽", p: "✏️" };
-const QUICK = [["s", 1], ["buy", "p"], ["buy", "e"]];       // snabbval: gäller ETT kort, sedan läser appen bara igen
 const PEND_MS = 40000;                                // så länge väntar en ändring på sitt blipp
 const $ = (s) => document.querySelector(s);
 const app = $("#app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const SYNCED = ["bk_cards", "bk_bonus", "bk_done", "bk_log", "bk_levels", "bk_cfg"];   // det som också sparas i registret på GitHub
+const SYNCED = ["bk_cards", "bk_bonus", "bk_done", "bk_log", "bk_cfg"];   // det som också sparas i registret på GitHub
 let quietSave = false;
 const save = (k, v) => {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Kunde inte spara i mobilen"); }
@@ -187,10 +208,8 @@ const save = (k, v) => {
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 let secret = load("bk_key", null);        // satt = den här mobilen är admin
-let levels = load("bk_levels", DEFAULT_LEVELS);
-let cfg = { ss: 4, cp: 1, ce: 2, ...load("bk_cfg", {}) };   // stjärnor på nya kort, pris i ⭐ för en penna och ett sudd
-const price = (k) => (k === "p" ? cfg.cp : cfg.ce);
-const NOUN = { p: "penna", e: "sudd" };
+let cfg = { ss: 4, ...load("bk_cfg", {}) };   // ss: stjärnor på nya kort, shop: det som går att köpa
+if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP;
 let bonus = load("bk_bonus", {});         // väntande ändringar: kortnummer -> [{ id, k: fält, a: antal, t: text }], läggs på vid nästa blipp
 for (const list of Object.values(bonus)) for (const g of list) { g.id = g.id || rid(); g.k = g.k || "s"; }
 let done = load("bk_done", []);           // id:n på väntande ändringar som redan förts över eller tagits bort
@@ -200,8 +219,8 @@ let role = load("bk_role", null);         // { screen: true, code }: enheten är
 let station = load("bk_station", false);  // den här mobilen är läsare åt skärmen
 let scan = load("bk_scan", null);         // senaste blippet från läsaren: det skärmen visar
 let req = load("bk_req", null);           // elevens val på skärmen som väntar på ett bekräftande blipp
-const ACTS = { buyp: ["buy", "p"], buye: ["buy", "e"], up: ["up", 0] };
-const actText = (a) => (a === "up" ? "⬆️ ny penna" : quickLabel(ACTS[a]));
+const actQuick = (a) => ["buy", Number(String(a).split(":")[1])];          // "buy:2" från skärmen
+const actText = (a) => quickLabel(actQuick(a));
 let gh = load("bk_gh", null);             // { repo, token, who }: koppling till registret på GitHub
 let backup = load("bk_cards", {});        // kortnummer -> senast kända läge
 let adding = false;                       // "lägg till nya kort": skriver bara på tomma, okända kort
@@ -224,8 +243,8 @@ async function signature(uid, st) {
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(msg))).slice(0, 9);
   return btoa(String.fromCharCode(...mac));
 }
-const nextCost = (level) => (levels[level] ? levels[level].cost : 0);   // level är 1-baserad; levels[level] = nästa nivå
-const clean = (st) => ({ v: 1, n: st.n, s: st.s, e: st.e, p: st.p, l: st.l, g: nextCost(st.l), c: st.c });
+// Kortet är som ett bankkort: det enda som räknas är saldot (s). Fälten e, p, l och g finns kvar för äldre kort.
+const clean = (st) => ({ v: 1, n: st.n, s: st.s, e: st.e || 0, p: st.p || 0, l: st.l || 1, g: 0, c: st.c });
 
 function parseCard(message) {
   for (const r of message.records) {
@@ -239,7 +258,7 @@ function parseCard(message) {
   return null;
 }
 
-async function writeCard(uid, st) {
+async function writeCard(uid, st, why) {
   const out = clean({ ...st, c: st.c + 1 });
   out.h = await signature(uid, out);
   const ctl = new AbortController();
@@ -249,9 +268,8 @@ async function writeCard(uid, st) {
       data: new TextEncoder().encode(JSON.stringify(out)) }] }, { signal: ctl.signal });
   } finally { clearTimeout(timer); }
   const prev = backup[out.n] && backup[out.n].uid === uid ? backup[out.n] : null;
-  const parts = prev ? ["s", "e", "p"].filter((k) => out[k] !== prev[k]).map((k) => `${signed(out[k] - prev[k])} ${ICON[k]}`) : ["nytt kort"];
-  if (prev && out.l !== prev.l) parts.push("penna: " + (levels[out.l - 1] ? levels[out.l - 1].name : out.l));
-  addLog(out.n, parts.join(", ") || "skrivet på nytt");
+  const d = prev ? out.s - prev.s : 0;
+  addLog(out.n, why ? why + (d ? ` (${signed(d)} ⭐)` : "") : !prev ? "nytt kort" : d ? `${signed(d)} ⭐` : "skrivet på nytt");
   backup[out.n] = { uid, s: out.s, e: out.e, p: out.p, l: out.l, c: out.c, ts: Date.now() };
   save("bk_cards", backup);
   return out;
@@ -284,20 +302,14 @@ function arm(job) {
 }
 function disarm() { pending = null; clearTimeout(pendTimer); }
 const signed = (d) => (d > 0 ? "+" : "−") + Math.abs(d);
-const quickLabel = (q) => (q[0] === "up" ? "⬆️ ny penna" : q[0] === "buy" ? `${ICON[q[1]]} Köp ${NOUN[q[1]]} (−${price(q[1])} ⭐)` : `${signed(q[1])} ${ICON[q[0]]}`);
+const item = (i) => cfg.shop[i] || { icon: "❓", name: "Borttagen vara", price: 1e9 };
+const quickLabel = (q) => (q[0] === "buy" ? `${item(q[1]).icon} ${item(q[1]).name} (−${item(q[1]).price} ⭐)` : `${signed(q[1])} ⭐`);
+const whyOf = (q) => (q && q[0] === "buy" ? "köpte " + item(q[1]).name : "");
 function applyQuick(st, q) {              // true om ändringen gick att göra
   if (!q) return false;
-  if (q[0] === "up") {
-    const cost = nextCost(st.l);
-    if (!cost || st.s < cost) return false;
-    st.s -= cost; st.l += 1; return true;
-  }
-  if (q[0] === "buy") {                    // köp: stjärnor dras, antalet köpta ökar
-    if (st.s < price(q[1])) return false;
-    st.s -= price(q[1]); st[q[1]] += 1; return true;
-  }
-  if (st[q[0]] + q[1] < 0) return false;
-  st[q[0]] += q[1]; return true;
+  const d = q[0] === "buy" ? -item(q[1]).price : q[1];
+  if (st.s + d < 0) return false;
+  st.s += d; return true;
 }
 // ----- läsarläge: mobilen läser, skärmen visar. Ett kort ändras bara om eleven valt något på skärmen
 // och sedan blippar SAMMA kort igen inom en kort stund.
@@ -314,13 +326,13 @@ function publishScan(s) { scan = { id: rid(), at: later(scan), ...s }; saveQuiet
 async function stationTap(uid, card) {
   const r = activeReq(), mine = !!r && r.uid === uid;
   if (r && !mine) setReq({ ...r, state: "cancel" });                      // ett annat kort blippades: valet gäller inte längre
-  clearTimeout(pendTimer); pending = mine ? { quick: ACTS[r.act] } : null;
+  clearTimeout(pendTimer); pending = mine ? { quick: actQuick(r.act) } : null;
   await handleTap(uid, card);
   const v = view, okCard = v.name === "edit", st = okCard ? v.orig : null;
   const did = mine && okCard && !!v.again;
   if (mine) setReq({ ...r, state: did ? "done" : "fail" });
   publishScan({ uid, status: okCard ? "ok" : v.name === "bad" ? "bad" : "blank", n: st ? st.n : 0,
-    st: st && { n: st.n, s: st.s, e: st.e, p: st.p, l: st.l, g: nextCost(st.l) },
+    st: st && { n: st.n, s: st.s },
     note: v.note || "", did: did ? r.act : "", reqId: mine ? r.id : "" });
   show({ name: "station", last: st ? `Kort nr ${st.n}${did ? ": " + actText(r.act) : " avläst"}` : "Kortet gick inte att visa" });
 }
@@ -332,14 +344,14 @@ async function handleTap(uid, card) {
 
   if (pending && pending.uid) {                    // en ändring väntar på just det här kortet
     if (uid !== pending.uid) { buzz(false); return toast("Det är inte samma kort. Blippa kortet du ändrade."); }
-    const { state, oldN, created } = pending, before = backup[state.n];
-    const st = await writeCard(uid, state);
+    const { state, oldN, created, why } = pending;
+    const st = await writeCard(uid, state, why);
     if (oldN && oldN !== st.n) {                   // kortet har fått nytt nummer: flytta kopia och väntande bonus
       if (backup[oldN] && backup[oldN].uid === uid) { delete backup[oldN]; save("bk_cards", backup); }
       if (bonus[oldN]) { bonus[st.n] = [...(bonus[st.n] || []), ...bonus[oldN]]; delete bonus[oldN]; save("bk_bonus", bonus); }
     }
     disarm(); buzz(true);
-    return opened(uid, st, { saved: true, created, party: !!before && st.l > before.l });
+    return opened(uid, st, { saved: true, created });
   }
   const quick = pending && pending.quick;          // snabbval: gäller bara det här blippet
 
@@ -349,7 +361,7 @@ async function handleTap(uid, card) {
     if (lostN) {
       const b = backup[lostN], base = { n: Number(lostN), s: b.s, e: b.e, p: b.p, l: b.l, c: b.c };
       const did = applyQuick(base, quick);
-      const st = await writeCard(uid, base);
+      const st = await writeCard(uid, base, did ? whyOf(quick) : "återställt från kopian");
       disarm(); buzz(true);
       return opened(uid, st, { saved: true, note: "Kortet hade tappat sin data (avbruten skrivning) och är återställt från kopian."
         + (did ? "" : " Gör om din senaste ändring."), again: did ? quick : null });
@@ -387,7 +399,7 @@ async function handleTap(uid, card) {
   if (adding) note = ("Kortet är redan klart (nr " + card.n + "). " + note).trim();
 
   if (extra || did) {
-    const written = await writeCard(uid, st);
+    const written = await writeCard(uid, st, [extra ? (why || "från registret") : "", did ? whyOf(quick) : ""].filter(Boolean).join(", "));
     if (extra) { done = [...done, ...gifts.map((g) => g.id)].slice(-400); delete bonus[card.n]; save("bk_done", done); save("bk_bonus", bonus); }
     disarm(); buzz(true);
     return opened(uid, written, { saved: true, note, party: sums.s > 0, again: did ? quick : null });
@@ -428,31 +440,32 @@ function show(v) {
   $("#adminBtn").hidden = !!(station || role); $("#lockBtn").hidden = !role;
   $("#shield").hidden = !(station && reader && v.name === "station");
   app.innerHTML = ({ role: vRole, screenSetup: vScreenSetup, screen: vScreen, station: vStation, wait: vWait, card: vCard, blank: vBlank, bad: vBad, edit: vEdit, fail: vFail, armed: vArmed,
-                     menu: vMenu, share: vShare, list: vList, levels: vLevels, bonus: vBonus, sync: vSync, log: vLog }[v.name])(v);
+                     menu: vMenu, share: vShare, list: vList, levels: vShop, bonus: vBonus, sync: vSync, log: vLog }[v.name])(v);
   // ett avläst kort ligger inte kvar på skärmen till nästa person
   if (["card", "blank", "bad"].includes(v.name) || (v.name === "edit" && !pending))
     clearTimer = setTimeout(() => show({ name: "wait" }), 25000);
 }
 
-function armQuick(k, d) { arm({ quick: [k, k === "buy" ? d : Number(d)] }); show({ name: "armed" }); }
+function armQuick(k, d) { arm({ quick: [k, Number(d)] }); show({ name: "armed" }); }
 let addTimer = null;
 function armAdding() { clearTimeout(addTimer); addTimer = setTimeout(() => { if (adding && !busy) { stopAdding(true); show({ name: "wait" }); } }, 60000); }
 function startAdding() { adding = true; view = { name: "wait" }; armAdding(); show(view); }
 function stopAdding(quiet) { adding = false; wantN = null; clearTimeout(addTimer); if (!quiet) show({ name: "wait" }); }
 
-function progress(st) {
-  const cost = st.g, name = levels[st.l] ? levels[st.l].name : "nästa penna";
-  if (!cost) return `<p class="goal">🏆 Du har den bästa pennan!</p>`;
-  const missing = Math.max(0, cost - st.s);
-  const meter = cost <= 12
-    ? `<div class="slots" style="font-size:${cost <= 6 ? 30 : cost <= 9 ? 25 : 21}px">${Array.from({ length: cost }, (_, i) => `<span class="${i < st.s ? "full" : ""}">⭐</span>`).join("")}</div>`
-    : `<div class="bar"><i style="width:${Math.min(100, Math.round(100 * st.s / cost))}%"></i></div>`;
-  return meter + `<p class="goal">${missing ? `<b>${missing}</b> kvar till <b>${esc(name)}</b>`
-    : `🎉 Du kan uppgradera till <b>${esc(name)}</b>!`}</p>`;
+function bankCard(st, extra = "") {
+  return `<div class="bank"><div class="bank-top"><span>BLIPPKORT</span><span class="chip">Kort nr ${st.n}</span></div>
+    <div class="bank-chip"></div>
+    <div class="bank-label">Saldo</div>
+    <div class="bank-bal"><b>${st.s}</b><span>⭐</span></div>${extra}</div>`;
 }
-function hero(st) {
-  return `<div class="hero lv${Math.min(st.l, 5)}"><div class="hero-top"><span class="chip">Kort nr ${st.n}</span>
-    <span class="chip">Nivå ${st.l}</span></div><div class="pen">${levelName(st.l)}</div>${progress(st)}</div>`;
+// Butiken: fn = namn på funktionen som anropas vid köp, eller tomt för bara visning
+function shopList(s, fn) {
+  return `<div class="panel"><h3>Köp med stjärnor</h3><div class="shop">${cfg.shop.map((it, i) => {
+    const can = s >= it.price;
+    const inner = `<span class="shop-i">${esc(it.icon || "🎁")}</span><span class="shop-n">${esc(it.name)}</span>
+      <span class="shop-p">${can || !fn ? "" : `<small>saknas ${it.price - s}</small> `}${it.price} ⭐</span>`;
+    return fn ? `<button onclick="${fn}(${i})" ${can ? "" : "disabled"}>${inner}</button>` : `<div class="${can ? "" : "off"}">${inner}</div>`;
+  }).join("") || `<p class="muted">Butiken är tom.</p>`}</div></div>`;
 }
 function party() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -464,7 +477,6 @@ function party() {
     document.body.appendChild(s); setTimeout(() => s.remove(), 4000);
   }
 }
-const levelName = (l) => esc(levels[l - 1] ? levels[l - 1].name : "Nivå " + l);
 
 function vWait() {
   if (adding) return `<div class="panel center wait adding"><div class="pulse"><i></i><i></i><i></i><span>➕</span></div>
@@ -485,17 +497,12 @@ function vWait() {
     <h2>${secret ? "Blippa ett kort" : "Blippa ditt kort!"}</h2><p class="muted">${hint}</p>
     ${secret ? `<p class="muted" style="margin-bottom:0">Ett blipp läser bara av kortet. Inget ändras.</p>` : ""}</div>
     ${secret && reader ? `<div class="panel"><h3>Snabbval för nästa kort</h3><div class="row">
-      ${QUICK.map(([k, d]) => `<button onclick="armQuick('${k}','${d}')">${quickLabel([k, d])}</button>`).join("")}</div>
+      ${[["s", 1], ...cfg.shop.map((_, i) => ["buy", i])].map(([k, d]) => `<button onclick="armQuick('${k}','${d}')">${quickLabel([k, d])}</button>`).join("")}</div>
       <p class="muted" style="margin:10px 0 0">Gäller ett enda kort. Sedan läser appen bara igen.</p></div>` : ""}`;
 }
 
-const statTile = (value, icon, label, extra = "") =>
-  `<div class="tile"><em>${icon}</em><b>${value}</b>${label}${extra}</div>`;
-
 function vCard({ st }) {                  // elevens vy: bara läsa
-  if (st.g && st.s >= st.g) setTimeout(party, 150);
-  return `${hero(st)}
-    <div class="tiles">${statTile(st.s, "⭐", "stjärnor")}${statTile(st.e, "🧽", "köpta sudd")}${statTile(st.p, "✏️", "köpta pennor")}</div>
+  return `${bankCard(st)}${shopList(st.s, "")}
     <button onclick="show({name:'wait'})">Klar</button>`;
 }
 
@@ -536,38 +543,35 @@ function vBad({ uid, card, reason }) {
                 dup: "Det finns redan ett annat kort med nummer " + card.n + ". Det här ser ut som en kopia eller ett ersatt, gammalt kort.",
                 old: "Kortet har äldre data än vad mobilen senast sparade. Någon kan ha lagt tillbaka en gammal kopia." }[reason];
   return `<div class="panel warn"><h3>⚠️ Kortet stämmer inte</h3><p>${why}</p>
-    <p class="muted">På kortet: nr ${card.n}, ⭐ ${card.s}, 🧽 ${card.e}, ✏️ ${card.p}</p>
-    ${b && b.uid === uid ? `<p>Mobilens kopia av kort nr ${card.n}: ⭐ ${b.s}, 🧽 ${b.e}, ✏️ ${b.p}, ${levelName(b.l)}</p>
+    <p class="muted">På kortet: nr ${card.n}, saldo ${card.s} ⭐</p>
+    ${b && b.uid === uid ? `<p>Mobilens kopia av kort nr ${card.n}: saldo ${b.s} ⭐</p>
       <button class="primary" onclick="prepare(${card.n}, true)">Återställ kortet från kopian</button>` : ""}</div>
     <button onclick="show({name:'wait'})">Tillbaka</button>`;
 }
 
-function editDelta(st, orig) {            // t.ex. ["+2 ⭐", "−1 ✏️"]
-  const sign = (d) => (d > 0 ? "+" : "−") + Math.abs(d);
-  const out = [["s", "⭐"], ["e", "🧽"], ["p", "✏️"]].filter(([k]) => st[k] !== orig[k]).map(([k, icon]) => `${sign(st[k] - orig[k])} ${icon}`);
-  if (st.l !== orig.l) out.push("ny penna: " + levelName(st.l));
+function editDelta(st, orig, why) {       // t.ex. ["Penna, Sudd", "−3 ⭐"]
+  const out = [];
+  if (why && why.length) out.push(esc(why.join(", ")));
+  if (st.s !== orig.s) out.push(`${signed(st.s - orig.s)} ⭐`);
   if (st.n !== orig.n) out.push(`nr ${orig.n} → ${st.n}`);
   return out;
 }
-function vEdit({ st, orig, saved, created, note, again }) {
+function vEdit({ st, orig, saved, created, note, again, why }) {
   if (view.party && !view.partied) { view.partied = true; setTimeout(party, 150); }
-  const tile = (k, label) => `<div class="tile ${st[k] !== orig[k] ? "hot" : ""}">
-    ${st[k] !== orig[k] ? `<span class="badge">${signed(st[k] - orig[k])}</span>` : ""}<em>${ICON[k]}</em><b>${st[k]}</b>${label}<div class="row">
-    <button onclick="bump('${k}',-1)" ${st[k] < 1 ? "disabled" : ""}>−1</button>
-    <button class="primary" onclick="bump('${k}',1)">+1</button></div></div>`;
-  const cost = nextCost(st.l), delta = editDelta(st, orig);
+  const delta = editDelta(st, orig, why);
   const first = pending && !view.grown;            // bubblan växer fram första gången, sedan bara en liten puff
   if (pending) view.grown = true;
+  const recent = log.filter((e) => e.n === orig.n).slice(-5).reverse();
   return `${saved ? `<div class="banner">✓ ${created ? "Nytt kort skapat" : "Sparat på kortet"}</div>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
-    <div class="${view.still ? "still" : ""}">${hero({ ...st, g: cost })}
-    <div class="tiles">${tile("s", "stjärnor")}${tile("e", "köpta sudd")}${tile("p", "köpta pennor")}</div></div>
-    <div class="row" style="margin-bottom:16px">
-      <button onclick="buy('p')" ${st.s < cfg.cp ? "disabled" : ""}>${quickLabel(["buy", "p"])}</button>
-      <button onclick="buy('e')" ${st.s < cfg.ce ? "disabled" : ""}>${quickLabel(["buy", "e"])}</button>
-      ${cost ? `<button onclick="upgrade()" ${st.s < cost ? "disabled" : ""}>⬆️ Uppgradera till ${esc(levels[st.l].name)} (−${cost} ⭐)</button>` : ""}</div>
+    <div class="${view.still ? "still" : ""}">${bankCard(st, `<div class="bank-adj">
+      ${st.s !== orig.s ? `<span class="badge">${signed(st.s - orig.s)}</span>` : ""}
+      <button onclick="bump(-1)" ${st.s < 1 ? "disabled" : ""}>−1</button><button onclick="bump(1)">+1</button><button onclick="bump(5)">+5</button></div>`)}</div>
+    ${shopList(st.s, "buy")}
+    ${recent.length ? `<div class="panel"><h3>Senaste händelser</h3><table>${recent.map((e) =>
+      `<tr><td class="muted" style="white-space:nowrap">${new Date(e.ts).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })}</td><td>${esc(e.t)}</td></tr>`).join("")}</table></div>` : ""}
     <div class="row"><button class="${pending ? "" : "primary"}" onclick="show({name:'wait'})">${pending ? "Avbryt" : "Klar"}</button>
-      ${again && !pending ? `<button onclick="armQuick('${again[0]}','${again[1]}')">${again[0] === "buy" ? `${ICON[again[1]]} Köp ${NOUN[again[1]]}` : quickLabel(again)} på nästa kort</button>` : ""}
+      ${again && !pending ? `<button onclick="armQuick('${again[0]}','${again[1]}')">${quickLabel(again)} på nästa kort</button>` : ""}
       <button onclick="renumber()">Byt kortnummer</button></div>
     ${pending ? `<div class="spacer"></div><div class="confirm ${first ? "grow" : "puff"}">
       <div class="confirm-icon"><i></i><i></i><span>📲</span></div>
@@ -577,15 +581,15 @@ function vEdit({ st, orig, saved, created, note, again }) {
 }
 // Varje ändring väntar direkt på ett blipp av samma kort: ingen extra spara-knapp att glömma.
 function touched() {
-  const changed = ["n", "s", "e", "p", "l"].some((k) => view.st[k] !== view.orig[k]);
-  if (changed) arm({ uid: view.uid, state: view.st, oldN: view.orig.n }); else { disarm(); view.grown = false; }
+  const changed = view.st.s !== view.orig.s || view.st.n !== view.orig.n;
+  const why = (view.why || []).length ? "köpte " + view.why.join(", ") : "";
+  if (changed) arm({ uid: view.uid, state: view.st, oldN: view.orig.n, why }); else { disarm(); view.grown = false; view.why = []; }
   view.saved = false; view.note = ""; view.again = null; view.still = true;
   show(view);
 }
-function bump(k, d) { view.st[k] = Math.max(0, view.st[k] + d); touched(); }
-function upgrade() { const c = nextCost(view.st.l); if (view.st.s >= c) { view.st.s -= c; view.st.l += 1; } touched(); }
-function buy(k) { applyQuick(view.st, ["buy", k]); touched(); }
-function undoEdit() { view.st = { ...view.orig }; touched(); }
+function bump(d) { view.st.s = Math.max(0, view.st.s + d); touched(); }
+function buy(i) { if (applyQuick(view.st, ["buy", i])) (view.why = view.why || []).push(item(i).name); touched(); }
+function undoEdit() { view.st = { ...view.orig }; view.why = []; touched(); }
 
 function prepare(n, fromBackup) {      // tomt/ogiltigt kort: bestäm innehållet, skriv vid nästa blipp
   const b = backup[n];
@@ -595,16 +599,16 @@ function prepare(n, fromBackup) {      // tomt/ogiltigt kort: bestäm innehålle
 }
 
 // ---------- admin ----------
-const queueText = (list) => ["s", "e", "p"].map((k) => [k, list.filter((g) => g.k === k).reduce((s, g) => s + g.a, 0)])
+const queueText = (list) => ["s"].map((k) => [k, list.filter((g) => g.k === k).reduce((s, g) => s + g.a, 0)])
   .filter(([, a]) => a).map(([k, a]) => `${signed(a)} ${ICON[k]}`).join(" ");
 function vMenu() {
   return `<div class="panel"><h3>Admin</h3><div class="row">
-    <button class="primary" onclick="show({name:'bonus'})">🎁 Bonus och ändringar</button>
+    <button class="primary" onclick="show({name:'bonus'})">🎁 Ge eller ta stjärnor</button>
     ${"NDEFReader" in window ? `<button onclick="startAdding()">➕ Lägg till nya kort</button>` : ""}
     ${"NDEFReader" in window ? `<button onclick="startStation()">📺 Läsare för skärm</button>` : ""}
     <button onclick="show({name:'list'})">Alla kort</button>
     <button onclick="show({name:'log'})">Händelser</button>
-    <button onclick="show({name:'levels'})">Nivåer och regler</button>
+    <button onclick="show({name:'levels'})">🛒 Butik och regler</button>
     <button onclick="resetAll()">🔄 Nollställ alla kort</button>
     <button onclick="show({name:'sync'})">☁️ Register${gh ? " och enheter" : ""}</button>
     <button onclick="exportBackup()">Spara kopia som fil</button>
@@ -616,24 +620,24 @@ function vMenu() {
 }
 function vList() {
   const rows = Object.entries(backup).sort((a, b) => a[0] - b[0]);
-  return `<div class="panel"><h3>Alla kort (${rows.length})</h3><p class="muted">Tryck på ett kort för att lägga in en ändring.</p><table>
-    <tr><th>Nr</th><th>Penna</th><th class="n">⭐</th><th class="n">🧽</th><th class="n">✏️</th><th class="n">Väntar</th><th class="n">Senast</th></tr>
-    ${rows.map(([n, b]) => `<tr onclick="show({name:'bonus',n:${n}})" style="cursor:pointer"><td><b>${n}</b></td><td>${levelName(b.l)}</td><td class="n">${b.s}</td><td class="n">${b.e}</td>
-      <td class="n">${b.p}</td><td class="n">${queueText(bonus[n] || [])}</td><td class="n muted">${new Date(b.ts).toLocaleDateString("sv-SE")}</td></tr>`).join("")
-      || `<tr><td colspan="7" class="muted">Inga kort ännu.</td></tr>`}</table></div>
+  return `<div class="panel"><h3>Alla kort (${rows.length})</h3><p class="muted">Tryck på ett kort för att ändra saldot.</p><table>
+    <tr><th>Kort</th><th class="n">Saldo</th><th class="n">Väntar</th><th class="n">Senast</th></tr>
+    ${rows.map(([n, b]) => `<tr onclick="show({name:'bonus',n:${n}})" style="cursor:pointer"><td><b>Nr ${n}</b></td><td class="n"><b>${b.s}</b> ⭐</td>
+      <td class="n">${queueText(bonus[n] || [])}</td><td class="n muted">${new Date(b.ts).toLocaleDateString("sv-SE")}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="muted">Inga kort ännu.</td></tr>`}</table></div>
     <button onclick="show({name:'${"NDEFReader" in window ? "menu" : "wait"}'})">Tillbaka</button>`;
 }
 function vBonus({ n: chosen }) {
   const nums = Object.keys(backup).map(Number).sort((a, b) => a - b);
   const waiting = Object.entries(bonus).filter(([, l]) => l.length).sort((a, b) => a[0] - b[0]);
   const b = backup[chosen];
-  return `<div class="panel"><h3>🎁 Bonus och ändringar</h3>
+  return `<div class="panel"><h3>🎁 Ge eller ta stjärnor</h3>
     <p class="muted">Ändringen hamnar på kortet nästa gång det blippas mot adminmobilen.</p>
-    ${b ? `<p>Kort nr ${chosen} har nu: <b>${b.s} ⭐ · ${b.e} 🧽 · ${b.p} ✏️</b></p>` : ""}
+    ${b ? `<p>Kort nr ${chosen} har nu <b>${b.s} ⭐</b></p>` : ""}
     ${nums.length ? `<form onsubmit="event.preventDefault();addBonus(this)"><div class="row">
       <select name="n" onchange="show({name:'bonus',n:Number(this.value)})">${nums.map((n) => `<option value="${n}" ${n === chosen ? "selected" : ""}>Kort nr ${n}</option>`).join("")}</select>
-      <select name="k"><option value="s">⭐ stjärnor</option><option value="e">🧽 köpta sudd</option><option value="p">✏️ köpta pennor</option></select>
-      <select name="a">${[1, 2, 3, 4, 5, -1, -2, -3, -4, -5].map((a) => `<option value="${a}">${signed(a)}</option>`).join("")}</select></div>
+      <input type="hidden" name="k" value="s">
+      <select name="a">${[1, 2, 3, 4, 5, 10, -1, -2, -3, -4, -5, -10].map((a) => `<option value="${a}">${signed(a)} ⭐</option>`).join("")}</select></div>
       <p><input name="t" placeholder="För vad? (valfritt, inga namn)" maxlength="40" style="width:100%"></p>
       <button class="primary">Lägg till</button></form>` : `<p>Det finns inga kort i registret ännu.</p>`}</div>
     ${waiting.length ? `<div class="panel"><h3>Väntar på blipp</h3><table>${waiting.map(([n, list]) =>
@@ -644,11 +648,11 @@ function vBonus({ n: chosen }) {
 function resetAll() {                      // t.ex. vid läsårsstart: varje kort får startvärdena nästa gång det blippas
   const nums = Object.keys(backup);
   if (!nums.length) return toast("Det finns inga kort i registret");
-  if (!confirm(`Nollställa alla ${nums.length} kort till ${cfg.ss} stjärnor, 0 köpta pennor och 0 köpta sudd?\nPennnivån behålls. Varje kort ändras nästa gång det blippas mot adminmobilen.`)) return;
+  if (!confirm(`Nollställa alla ${nums.length} kort till ${cfg.ss} stjärnor?\nVarje kort ändras nästa gång det blippas mot adminmobilen.`)) return;
   for (const n of nums) {
     const b = backup[n];
     done = [...done, ...(bonus[n] || []).map((g) => g.id)].slice(-400);
-    bonus[n] = [["s", cfg.ss - b.s], ["e", -b.e], ["p", -b.p]].filter(([, a]) => a)
+    bonus[n] = [["s", cfg.ss - b.s]].filter(([, a]) => a)
       .map(([k, a]) => ({ id: rid(), k, a, t: "nollställt", ts: Date.now(), by: (gh && gh.who) || "" }));
     if (!bonus[n].length) delete bonus[n];
   }
@@ -677,7 +681,7 @@ const GH_FILE = "blippkort-data.json";
 let syncing = false, syncAgain = false, syncTimer = null, syncInfo = gh ? "Inte synkat ännu" : "";
 const b64e = (s) => { const u = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < u.length; i += 8192) o += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(o); };
 const b64d = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
-const snapshot = () => ({ v: 1, cards: backup, queue: bonus, done, log, levels, cfg, cfgTs, scan, req });
+const snapshot = () => ({ v: 1, cards: backup, queue: bonus, done, log, cfg, cfgTs, scan, req });
 function pushNow() { clearTimeout(syncTimer); sync(); }
 function setCloud(state, info) {
   syncInfo = info; const el = $("#cloud"); if (!el) return;
@@ -697,12 +701,12 @@ function mergeData(r) {                    // slå ihop registret med det som fi
   bonus = queue;
   const seen = new Set();
   log = [...(r.log || []), ...log].filter((e) => !seen.has(e.id) && seen.add(e.id)).sort((a, b) => a.ts - b.ts).slice(-300);
-  if ((r.cfgTs || 0) > cfgTs && Array.isArray(r.levels)) { levels = r.levels; cfg = { ...cfg, ...r.cfg }; cfgTs = r.cfgTs; }
+  if ((r.cfgTs || 0) > cfgTs && r.cfg) { cfg = { ...cfg, ...r.cfg }; cfgTs = r.cfgTs; if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP; }
   if (r.scan && (!scan || r.scan.at > scan.at)) scan = r.scan;
   if (r.req && (!req || r.req.at > req.at)) req = r.req;
   quietSave = true; save("bk_scan", scan); save("bk_req", req);
   save("bk_cards", backup); save("bk_bonus", bonus); save("bk_done", done); save("bk_log", log);
-  save("bk_levels", levels); save("bk_cfg", cfg); save("bk_cfgts", cfgTs);
+  save("bk_cfg", cfg); save("bk_cfgts", cfgTs);
   quietSave = false;
 }
 let known = null;                          // senast hämtade version: { etag, sha, text }
@@ -848,35 +852,32 @@ function unlinkSync(swap) {
   gh = null; known = null; try { localStorage.removeItem("bk_gh"); } catch {} setCloud("", ""); show(view);
 }
 
-function vLevels() {
-  return `<div class="panel"><h3>Pennnivåer</h3>
-    <p class="muted">Kostnaden är antalet stjärnor som dras vid uppgradering. Ändringar syns på ett kort nästa gång det sparas.</p>
-    <form onsubmit="event.preventDefault();saveLevels(this)"><table>
-    ${levels.map((l, i) => `<tr><td>${i + 1}</td><td><input name="name" value="${esc(l.name)}" required size="14"></td>
-      <td>${i ? `<input name="cost" type="number" min="1" value="${l.cost}" style="width:80px" required>` : `<input name="cost" type="hidden" value="0">start`}</td></tr>`).join("")}
-    </table>
-    <h3 style="margin-top:20px">Start och inbyte</h3>
-    <p class="muted">Eleverna köper pennor och sudd för stjärnor. Lärare ger och tar stjärnor.</p>
-    <table>
-    <tr><td>⭐ Stjärnor på nya kort</td><td><input name="ss" type="number" min="0" max="99" value="${cfg.ss}" style="width:80px" required></td></tr>
-    <tr><td>✏️ En penna kostar (⭐)</td><td><input name="cp" type="number" min="0" max="99" value="${cfg.cp}" style="width:80px" required></td></tr>
-    <tr><td>🧽 Ett sudd kostar (⭐)</td><td><input name="ce" type="number" min="0" max="99" value="${cfg.ce}" style="width:80px" required></td></tr>
-    </table><div class="row" style="margin-top:12px">
-    <button type="button" onclick="levels=[...readLevels(this.form),{name:'',cost:10}];show(view)">+ Ny nivå</button>
-    ${levels.length > 1 ? `<button type="button" class="danger" onclick="levels=readLevels(this.form).slice(0,-1);show(view)">Ta bort sista</button>` : ""}
+function vShop({ draft }) {
+  const items = draft || cfg.shop;
+  return `<div class="panel"><h3>🛒 Butik och regler</h3>
+    <form onsubmit="event.preventDefault();saveShop(this)">
+    <p>⭐ Stjärnor på nya kort <input name="ss" type="number" min="0" max="99" value="${cfg.ss}" style="width:80px" required></p>
+    <p class="muted">Det här kan eleverna köpa. Priset är i stjärnor.</p>
+    <table>${items.map((it, i) => `<tr>
+      <td><input name="icon" value="${esc(it.icon || "")}" maxlength="4" style="width:58px;text-align:center" aria-label="Symbol"></td>
+      <td><input name="name" value="${esc(it.name)}" required maxlength="24" style="width:100%" aria-label="Vara"></td>
+      <td><input name="price" type="number" min="0" max="999" value="${it.price}" required style="width:72px" aria-label="Pris"></td>
+      <td><button type="button" class="danger" style="padding:8px 12px" onclick="show({name:'levels',draft:readShop(this.form).filter((_,j)=>j!==${i})})" aria-label="Ta bort">✕</button></td></tr>`).join("")}</table>
+    <div class="row" style="margin-top:12px">
+    <button type="button" onclick="show({name:'levels',draft:[...readShop(this.form),{icon:'🎁',name:'',price:1}]})">+ Ny vara</button>
     <button class="primary">Spara</button></div></form></div>
-    <button onclick="levels=load('bk_levels',DEFAULT_LEVELS);show({name:'menu'})">Tillbaka</button>`;
+    <button onclick="show({name:'menu'})">Tillbaka</button>`;
 }
-const readLevels = (f) => [...f.querySelectorAll('[name="name"]')].map((el, i) =>
-  ({ name: el.value.trim(), cost: Math.max(0, Math.round(Number(f.querySelectorAll('[name="cost"]')[i].value)) || 0) }));
-function saveLevels(f) {
-  for (const k of ["ss", "cp", "ce"]) cfg[k] = Math.max(0, Math.round(Number(f[k].value)) || 0);
-  cfgTs = Date.now(); save("bk_cfgts", cfgTs);
-  save("bk_cfg", cfg); levels = readLevels(f); save("bk_levels", levels); toast("Sparat"); show({ name: "menu" });
+const readShop = (f) => [...f.querySelectorAll('[name="name"]')].map((el, i) => ({
+  icon: f.querySelectorAll('[name="icon"]')[i].value.trim(), name: el.value.trim(),
+  price: Math.max(0, Math.round(Number(f.querySelectorAll('[name="price"]')[i].value)) || 0) }));
+function saveShop(f) {
+  cfg.ss = Math.max(0, Math.round(Number(f.ss.value)) || 0); cfg.shop = readShop(f).filter((it) => it.name);
+  cfgTs = Date.now(); save("bk_cfgts", cfgTs); save("bk_cfg", cfg); toast("Sparat"); show({ name: "menu" });
 }
 
 function exportBackup() {
-  const blob = new Blob([JSON.stringify({ levels, cfg, bonus, cards: backup }, null, 1)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ cfg, bonus, cards: backup }, null, 1)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = "blippkort-kopia-" + new Date().toISOString().slice(0, 10) + ".json";
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -884,10 +885,11 @@ function exportBackup() {
 async function importBackup(input) {
   try {
     const data = JSON.parse(await input.files[0].text());
-    if (typeof data.cards !== "object" || !Array.isArray(data.levels)) throw 0;
+    if (!data.cards || typeof data.cards !== "object") throw 0;
     if (!confirm("Ersätta mobilens kopia med filen?")) return;
-    backup = data.cards; levels = data.levels; cfg = { ...cfg, ...data.cfg }; bonus = data.bonus || {};
-    save("bk_cards", backup); save("bk_levels", levels); save("bk_cfg", cfg); save("bk_bonus", bonus);
+    backup = data.cards; cfg = { ...cfg, ...data.cfg }; bonus = data.bonus || {};
+    if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP;
+    save("bk_cards", backup); save("bk_cfg", cfg); save("bk_bonus", bonus);
     toast("Kopian är inläst"); show({ name: "list" });
   } catch { toast("Filen gick inte att läsa"); }
 }
@@ -975,8 +977,9 @@ function screenUpdate() {
   if (scan.status !== "ok") return setScr({ mode: "msg", status: scan.status }, 12000);
   const failed = scr.mode === "confirm" && scan.reqId === scr.reqId && !scan.did;
   setScr({ mode: "card", scan, failed }, 30000);
-  if (scan.did === "up" || (scan.st.g && scan.st.s >= scan.st.g && !scan.did)) setTimeout(party, 150);
+  if (scan.did) setTimeout(party, 150);
 }
+const chooseItem = (i) => choose("buy:" + i);
 function choose(act) {
   const s = scr.scan, id = rid();
   setReq({ id, n: s.n, uid: s.uid, act, state: "wait" }); pushNow();
@@ -997,17 +1000,13 @@ function vScreen() {
     <p><small>Kort nr ${scr.scan.n}. Håll kvar kortet tills mobilen vibrerar.</small></p>${countdown()}
     <button onclick="cancelChoice('${scr.reqId}')">Ångra</button></div>${foot}`;
   if (scr.mode === "card") {
-    const { st, did, note } = scr.scan, next = levels[st.l];
-    return `${did ? `<div class="banner">✓ Klart: ${actText(did)}</div>` : ""}
+    const { st, did, note } = scr.scan;
+    return `${did ? `<div class="banner">✓ Klart: ${esc(actText(did))}</div>` : ""}
       ${scr.failed ? `<div class="note">Det gick inte. Stjärnorna räcker inte till det.</div>` : ""}
       ${note ? `<div class="note">${esc(note)}</div>` : ""}
-      <div class="split"><div>${hero(st)}
-      <div class="tiles">${statTile(st.s, "⭐", "stjärnor")}${statTile(st.e, "🧽", "köpta sudd")}${statTile(st.p, "✏️", "köpta pennor")}</div></div>
-      <div class="panel"><h3>Vad vill du göra?</h3><div class="choices">
-        <button onclick="choose('buyp')" ${st.s < cfg.cp ? "disabled" : ""}>${quickLabel(["buy", "p"])}</button>
-        <button onclick="choose('buye')" ${st.s < cfg.ce ? "disabled" : ""}>${quickLabel(["buy", "e"])}</button>
-        ${st.g && next ? `<button onclick="choose('up')" ${st.s < st.g ? "disabled" : ""}>⬆️ Uppgradera till ${esc(next.name)} (−${st.g} ⭐)</button>` : ""}
-        <button class="primary" onclick="setScr({mode:'idle'})">Klar</button></div></div></div>`;
+      <div class="split"><div>${bankCard(st)}
+        <button class="primary" style="width:100%;font-size:20px;padding:16px" onclick="setScr({mode:'idle'})">Klar</button></div>
+      ${shopList(st.s, "chooseItem")}</div>`;
   }
   return `<div class="panel center wait"><div class="pulse"><i></i><i></i><i></i><span>🪪</span></div>
     <h2>Blippa ditt kort mot läsaren</h2><p class="muted">Ditt saldo visas här.</p></div>${foot}`;

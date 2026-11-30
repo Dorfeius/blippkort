@@ -171,7 +171,7 @@ const MIME = "application/x-bk";
 const DEFAULT_LEVELS = [{ name: "Blyertspenna", cost: 0 }, { name: "Stiftpenna", cost: 5 },
                         { name: "Gelpenna", cost: 10 }, { name: "Guldpenna", cost: 15 }];
 const ICON = { s: "⭐", e: "🧽", p: "✏️" };
-const QUICK = [["s", 1], ["e", -1], ["p", -1]];       // snabbval: gäller ETT kort, sedan läser appen bara igen
+const QUICK = [["s", 1], ["buy", "p"], ["buy", "e"]];       // snabbval: gäller ETT kort, sedan läser appen bara igen
 const PEND_MS = 40000;                                // så länge väntar en ändring på sitt blipp
 const $ = (s) => document.querySelector(s);
 const app = $("#app");
@@ -188,7 +188,9 @@ const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 let secret = load("bk_key", null);        // satt = den här mobilen är admin
 let levels = load("bk_levels", DEFAULT_LEVELS);
-let cfg = { se: 2, sp: 4, ve: 2, vp: 1, ...load("bk_cfg", {}) };   // start-sudd, start-pennor, värde per sudd/penna i ⭐
+let cfg = { ss: 4, cp: 1, ce: 2, ...load("bk_cfg", {}) };   // stjärnor på nya kort, pris i ⭐ för en penna och ett sudd
+const price = (k) => (k === "p" ? cfg.cp : cfg.ce);
+const NOUN = { p: "penna", e: "sudd" };
 let bonus = load("bk_bonus", {});         // väntande ändringar: kortnummer -> [{ id, k: fält, a: antal, t: text }], läggs på vid nästa blipp
 for (const list of Object.values(bonus)) for (const g of list) { g.id = g.id || rid(); g.k = g.k || "s"; }
 let done = load("bk_done", []);           // id:n på väntande ändringar som redan förts över eller tagits bort
@@ -198,8 +200,8 @@ let role = load("bk_role", null);         // { screen: true, code }: enheten är
 let station = load("bk_station", false);  // den här mobilen är läsare åt skärmen
 let scan = load("bk_scan", null);         // senaste blippet från läsaren: det skärmen visar
 let req = load("bk_req", null);           // elevens val på skärmen som väntar på ett bekräftande blipp
-const ACTS = { "p-1": ["p", -1], "e-1": ["e", -1], up: ["up", 0] };
-const ACT_TEXT = { "p-1": "−1 ✏️ (hämta en penna)", "e-1": "−1 🧽 (hämta ett sudd)", up: "⬆️ ny penna" };
+const ACTS = { buyp: ["buy", "p"], buye: ["buy", "e"], up: ["up", 0] };
+const actText = (a) => (a === "up" ? "⬆️ ny penna" : quickLabel(ACTS[a]));
 let gh = load("bk_gh", null);             // { repo, token, who }: koppling till registret på GitHub
 let backup = load("bk_cards", {});        // kortnummer -> senast kända läge
 let adding = false;                       // "lägg till nya kort": skriver bara på tomma, okända kort
@@ -223,8 +225,7 @@ async function signature(uid, st) {
   return btoa(String.fromCharCode(...mac));
 }
 const nextCost = (level) => (levels[level] ? levels[level].cost : 0);   // level är 1-baserad; levels[level] = nästa nivå
-const clean = (st) => ({ v: 1, n: st.n, s: st.s, e: st.e, p: st.p, l: st.l, g: nextCost(st.l), w: worth(st), c: st.c });
-const worth = (st) => st.s + st.e * cfg.ve + st.p * cfg.vp;
+const clean = (st) => ({ v: 1, n: st.n, s: st.s, e: st.e, p: st.p, l: st.l, g: nextCost(st.l), c: st.c });
 
 function parseCard(message) {
   for (const r of message.records) {
@@ -283,13 +284,17 @@ function arm(job) {
 }
 function disarm() { pending = null; clearTimeout(pendTimer); }
 const signed = (d) => (d > 0 ? "+" : "−") + Math.abs(d);
-const quickLabel = (q) => (q[0] === "up" ? "⬆️ ny penna" : `${signed(q[1])} ${ICON[q[0]]}`);
+const quickLabel = (q) => (q[0] === "up" ? "⬆️ ny penna" : q[0] === "buy" ? `${ICON[q[1]]} Köp ${NOUN[q[1]]} (−${price(q[1])} ⭐)` : `${signed(q[1])} ${ICON[q[0]]}`);
 function applyQuick(st, q) {              // true om ändringen gick att göra
   if (!q) return false;
   if (q[0] === "up") {
     const cost = nextCost(st.l);
     if (!cost || st.s < cost) return false;
     st.s -= cost; st.l += 1; return true;
+  }
+  if (q[0] === "buy") {                    // köp: stjärnor dras, antalet köpta ökar
+    if (st.s < price(q[1])) return false;
+    st.s -= price(q[1]); st[q[1]] += 1; return true;
   }
   if (st[q[0]] + q[1] < 0) return false;
   st[q[0]] += q[1]; return true;
@@ -317,7 +322,7 @@ async function stationTap(uid, card) {
   publishScan({ uid, status: okCard ? "ok" : v.name === "bad" ? "bad" : "blank", n: st ? st.n : 0,
     st: st && { n: st.n, s: st.s, e: st.e, p: st.p, l: st.l, g: nextCost(st.l) },
     note: v.note || "", did: did ? r.act : "", reqId: mine ? r.id : "" });
-  show({ name: "station", last: st ? `Kort nr ${st.n}${did ? ": " + ACT_TEXT[r.act] : " avläst"}` : "Kortet gick inte att visa" });
+  show({ name: "station", last: st ? `Kort nr ${st.n}${did ? ": " + actText(r.act) : " avläst"}` : "Kortet gick inte att visa" });
 }
 const opened = (uid, st, extra = {}) => show({ name: "edit", uid, st: { ...st }, orig: st, ...extra });
 
@@ -352,7 +357,7 @@ async function handleTap(uid, card) {
     disarm();
     if (!adding) return show({ name: "blank", uid });
     const n = upcoming(); wantN = backup[n + 1] ? null : n + 1;
-    const st = await writeCard(uid, { n, s: 0, e: cfg.se, p: cfg.sp, l: 1, c: 0 });
+    const st = await writeCard(uid, { n, s: cfg.ss, e: 0, p: 0, l: 1, c: 0 });
     buzz(true);
     return opened(uid, st, { saved: true, created: true });
   }
@@ -378,7 +383,7 @@ async function handleTap(uid, card) {
   const why = gifts.map((g) => g.t).filter(Boolean).join(", ");
   let note = extra ? `${sums.s > 0 && !sums.e && !sums.p ? "🎁 Bonus" : "📝 Från registret"}: ${what || "ingen ändring"}${why ? " (" + why + ")" : ""}` : "";
   const did = applyQuick(st, quick);
-  if (quick && !did) { buzz(false); note = ("Saldot är redan 0, inget ändrat. " + note).trim(); }
+  if (quick && !did) { buzz(false); note = ("Stjärnorna räcker inte, inget ändrat. " + note).trim(); }
   if (adding) note = ("Kortet är redan klart (nr " + card.n + "). " + note).trim();
 
   if (extra || did) {
@@ -429,7 +434,7 @@ function show(v) {
     clearTimer = setTimeout(() => show({ name: "wait" }), 25000);
 }
 
-function armQuick(k, d) { arm({ quick: [k, d] }); show({ name: "armed" }); }
+function armQuick(k, d) { arm({ quick: [k, k === "buy" ? d : Number(d)] }); show({ name: "armed" }); }
 let addTimer = null;
 function armAdding() { clearTimeout(addTimer); addTimer = setTimeout(() => { if (adding && !busy) { stopAdding(true); show({ name: "wait" }); } }, 60000); }
 function startAdding() { adding = true; view = { name: "wait" }; armAdding(); show(view); }
@@ -480,19 +485,17 @@ function vWait() {
     <h2>${secret ? "Blippa ett kort" : "Blippa ditt kort!"}</h2><p class="muted">${hint}</p>
     ${secret ? `<p class="muted" style="margin-bottom:0">Ett blipp läser bara av kortet. Inget ändras.</p>` : ""}</div>
     ${secret && reader ? `<div class="panel"><h3>Snabbval för nästa kort</h3><div class="row">
-      ${QUICK.map(([k, d]) => `<button onclick="armQuick('${k}',${d})">${quickLabel([k, d])}</button>`).join("")}</div>
+      ${QUICK.map(([k, d]) => `<button onclick="armQuick('${k}','${d}')">${quickLabel([k, d])}</button>`).join("")}</div>
       <p class="muted" style="margin:10px 0 0">Gäller ett enda kort. Sedan läser appen bara igen.</p></div>` : ""}`;
 }
 
 const statTile = (value, icon, label, extra = "") =>
   `<div class="tile"><em>${icon}</em><b>${value}</b>${label}${extra}</div>`;
-const worthLine = (st) => `<p style="margin:0 0 16px"><span class="note" style="margin:0">💰 Värde om du byter in allt: <b>${worth(st)} ⭐</b></span></p>`;
 
 function vCard({ st }) {                  // elevens vy: bara läsa
   if (st.g && st.s >= st.g) setTimeout(party, 150);
   return `${hero(st)}
-    <div class="tiles">${statTile(st.s, "⭐", "stickers")}${statTile(st.e, "🧽", "sudd")}${statTile(st.p, "✏️", "pennor")}</div>
-    ${worthLine({ ...st, s: Number.isInteger(st.w) ? st.w - st.e * cfg.ve - st.p * cfg.vp : st.s })}
+    <div class="tiles">${statTile(st.s, "⭐", "stjärnor")}${statTile(st.e, "🧽", "köpta sudd")}${statTile(st.p, "✏️", "köpta pennor")}</div>
     <button onclick="show({name:'wait'})">Klar</button>`;
 }
 
@@ -558,14 +561,13 @@ function vEdit({ st, orig, saved, created, note, again }) {
   return `${saved ? `<div class="banner">✓ ${created ? "Nytt kort skapat" : "Sparat på kortet"}</div>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
     <div class="${view.still ? "still" : ""}">${hero({ ...st, g: cost })}
-    <div class="tiles">${tile("s", "stickers")}${tile("e", "sudd")}${tile("p", "pennor")}</div></div>
-    ${worthLine(st)}
+    <div class="tiles">${tile("s", "stjärnor")}${tile("e", "köpta sudd")}${tile("p", "köpta pennor")}</div></div>
     <div class="row" style="margin-bottom:16px">
-      ${cfg.ve ? `<button onclick="trade('e',${cfg.ve})" ${st.e < 1 ? "disabled" : ""}>Byt in 1 🧽 → +${cfg.ve} ⭐</button>` : ""}
-      ${cfg.vp ? `<button onclick="trade('p',${cfg.vp})" ${st.p < 1 ? "disabled" : ""}>Byt in 1 ✏️ → +${cfg.vp} ⭐</button>` : ""}
+      <button onclick="buy('p')" ${st.s < cfg.cp ? "disabled" : ""}>${quickLabel(["buy", "p"])}</button>
+      <button onclick="buy('e')" ${st.s < cfg.ce ? "disabled" : ""}>${quickLabel(["buy", "e"])}</button>
       ${cost ? `<button onclick="upgrade()" ${st.s < cost ? "disabled" : ""}>⬆️ Uppgradera till ${esc(levels[st.l].name)} (−${cost} ⭐)</button>` : ""}</div>
     <div class="row"><button class="${pending ? "" : "primary"}" onclick="show({name:'wait'})">${pending ? "Avbryt" : "Klar"}</button>
-      ${again && !pending ? `<button onclick="armQuick('${again[0]}',${again[1]})">${quickLabel(again)} på nästa kort</button>` : ""}
+      ${again && !pending ? `<button onclick="armQuick('${again[0]}','${again[1]}')">${again[0] === "buy" ? `${ICON[again[1]]} Köp ${NOUN[again[1]]}` : quickLabel(again)} på nästa kort</button>` : ""}
       <button onclick="renumber()">Byt kortnummer</button></div>
     ${pending ? `<div class="spacer"></div><div class="confirm ${first ? "grow" : "puff"}">
       <div class="confirm-icon"><i></i><i></i><span>📲</span></div>
@@ -582,12 +584,12 @@ function touched() {
 }
 function bump(k, d) { view.st[k] = Math.max(0, view.st[k] + d); touched(); }
 function upgrade() { const c = nextCost(view.st.l); if (view.st.s >= c) { view.st.s -= c; view.st.l += 1; } touched(); }
-function trade(k, value) { if (view.st[k] > 0) { view.st[k] -= 1; view.st.s += value; } touched(); }
+function buy(k) { applyQuick(view.st, ["buy", k]); touched(); }
 function undoEdit() { view.st = { ...view.orig }; touched(); }
 
 function prepare(n, fromBackup) {      // tomt/ogiltigt kort: bestäm innehållet, skriv vid nästa blipp
   const b = backup[n];
-  const state = fromBackup && b ? { n, s: b.s, e: b.e, p: b.p, l: b.l, c: b.c } : { n, s: 0, e: cfg.se, p: cfg.sp, l: 1, c: 0 };
+  const state = fromBackup && b ? { n, s: b.s, e: b.e, p: b.p, l: b.l, c: b.c } : { n, s: cfg.ss, e: 0, p: 0, l: 1, c: 0 };
   arm({ uid: view.uid, state, created: !fromBackup, text: `Då skrivs kort nr ${n} till kortet.` });
   show({ name: "armed" });
 }
@@ -603,6 +605,7 @@ function vMenu() {
     <button onclick="show({name:'list'})">Alla kort</button>
     <button onclick="show({name:'log'})">Händelser</button>
     <button onclick="show({name:'levels'})">Nivåer och regler</button>
+    <button onclick="resetAll()">🔄 Nollställ alla kort</button>
     <button onclick="show({name:'sync'})">☁️ Register${gh ? " och enheter" : ""}</button>
     <button onclick="exportBackup()">Spara kopia som fil</button>
     <button onclick="document.querySelector('#imp').click()">Läs in kopia</button>
@@ -629,7 +632,7 @@ function vBonus({ n: chosen }) {
     ${b ? `<p>Kort nr ${chosen} har nu: <b>${b.s} ⭐ · ${b.e} 🧽 · ${b.p} ✏️</b></p>` : ""}
     ${nums.length ? `<form onsubmit="event.preventDefault();addBonus(this)"><div class="row">
       <select name="n" onchange="show({name:'bonus',n:Number(this.value)})">${nums.map((n) => `<option value="${n}" ${n === chosen ? "selected" : ""}>Kort nr ${n}</option>`).join("")}</select>
-      <select name="k"><option value="s">⭐ stickers</option><option value="e">🧽 sudd</option><option value="p">✏️ pennor</option></select>
+      <select name="k"><option value="s">⭐ stjärnor</option><option value="e">🧽 köpta sudd</option><option value="p">✏️ köpta pennor</option></select>
       <select name="a">${[1, 2, 3, 4, 5, -1, -2, -3, -4, -5].map((a) => `<option value="${a}">${signed(a)}</option>`).join("")}</select></div>
       <p><input name="t" placeholder="För vad? (valfritt, inga namn)" maxlength="40" style="width:100%"></p>
       <button class="primary">Lägg till</button></form>` : `<p>Det finns inga kort i registret ännu.</p>`}</div>
@@ -637,6 +640,19 @@ function vBonus({ n: chosen }) {
       `<tr><td>Kort nr ${n}</td><td>${queueText(list)} <span class="muted">${esc(list.map((g) => g.t).filter(Boolean).join(", "))}</span></td>
        <td class="n"><button class="danger" onclick="dropBonus(${n})">Ta bort</button></td></tr>`).join("")}</table></div>` : ""}
     <div class="row"><button onclick="show({name:'wait'})">Klar</button><button onclick="show({name:'list'})">Alla kort</button></div>`;
+}
+function resetAll() {                      // t.ex. vid läsårsstart: varje kort får startvärdena nästa gång det blippas
+  const nums = Object.keys(backup);
+  if (!nums.length) return toast("Det finns inga kort i registret");
+  if (!confirm(`Nollställa alla ${nums.length} kort till ${cfg.ss} stjärnor, 0 köpta pennor och 0 köpta sudd?\nPennnivån behålls. Varje kort ändras nästa gång det blippas mot adminmobilen.`)) return;
+  for (const n of nums) {
+    const b = backup[n];
+    done = [...done, ...(bonus[n] || []).map((g) => g.id)].slice(-400);
+    bonus[n] = [["s", cfg.ss - b.s], ["e", -b.e], ["p", -b.p]].filter(([, a]) => a)
+      .map(([k, a]) => ({ id: rid(), k, a, t: "nollställt", ts: Date.now(), by: (gh && gh.who) || "" }));
+    if (!bonus[n].length) delete bonus[n];
+  }
+  save("bk_done", done); save("bk_bonus", bonus); toast("Klart. Korten nollställs när de blippas."); show({ name: "list" });
 }
 function addBonus(f) {
   const n = Number(f.n.value), a = Number(f.a.value);
@@ -834,18 +850,17 @@ function unlinkSync(swap) {
 
 function vLevels() {
   return `<div class="panel"><h3>Pennnivåer</h3>
-    <p class="muted">Kostnaden är antalet stickers som dras vid uppgradering. Ändringar syns på ett kort nästa gång det sparas.</p>
+    <p class="muted">Kostnaden är antalet stjärnor som dras vid uppgradering. Ändringar syns på ett kort nästa gång det sparas.</p>
     <form onsubmit="event.preventDefault();saveLevels(this)"><table>
     ${levels.map((l, i) => `<tr><td>${i + 1}</td><td><input name="name" value="${esc(l.name)}" required size="14"></td>
       <td>${i ? `<input name="cost" type="number" min="1" value="${l.cost}" style="width:80px" required>` : `<input name="cost" type="hidden" value="0">start`}</td></tr>`).join("")}
     </table>
     <h3 style="margin-top:20px">Start och inbyte</h3>
-    <p class="muted">Nya kort laddas med startantalet. Sparade sudd och pennor kan bytas in mot stickers.</p>
+    <p class="muted">Eleverna köper pennor och sudd för stjärnor. Lärare ger och tar stjärnor.</p>
     <table>
-    <tr><td>🧽 Sudd på nya kort</td><td><input name="se" type="number" min="0" max="99" value="${cfg.se}" style="width:80px" required></td></tr>
-    <tr><td>✏️ Pennor på nya kort</td><td><input name="sp" type="number" min="0" max="99" value="${cfg.sp}" style="width:80px" required></td></tr>
-    <tr><td>1 sparat sudd är värt (⭐)</td><td><input name="ve" type="number" min="0" max="99" value="${cfg.ve}" style="width:80px" required></td></tr>
-    <tr><td>1 sparad penna är värd (⭐)</td><td><input name="vp" type="number" min="0" max="99" value="${cfg.vp}" style="width:80px" required></td></tr>
+    <tr><td>⭐ Stjärnor på nya kort</td><td><input name="ss" type="number" min="0" max="99" value="${cfg.ss}" style="width:80px" required></td></tr>
+    <tr><td>✏️ En penna kostar (⭐)</td><td><input name="cp" type="number" min="0" max="99" value="${cfg.cp}" style="width:80px" required></td></tr>
+    <tr><td>🧽 Ett sudd kostar (⭐)</td><td><input name="ce" type="number" min="0" max="99" value="${cfg.ce}" style="width:80px" required></td></tr>
     </table><div class="row" style="margin-top:12px">
     <button type="button" onclick="levels=[...readLevels(this.form),{name:'',cost:10}];show(view)">+ Ny nivå</button>
     ${levels.length > 1 ? `<button type="button" class="danger" onclick="levels=readLevels(this.form).slice(0,-1);show(view)">Ta bort sista</button>` : ""}
@@ -855,7 +870,7 @@ function vLevels() {
 const readLevels = (f) => [...f.querySelectorAll('[name="name"]')].map((el, i) =>
   ({ name: el.value.trim(), cost: Math.max(0, Math.round(Number(f.querySelectorAll('[name="cost"]')[i].value)) || 0) }));
 function saveLevels(f) {
-  for (const k of ["se", "sp", "ve", "vp"]) cfg[k] = Math.max(0, Math.round(Number(f[k].value)) || 0);
+  for (const k of ["ss", "cp", "ce"]) cfg[k] = Math.max(0, Math.round(Number(f[k].value)) || 0);
   cfgTs = Date.now(); save("bk_cfgts", cfgTs);
   save("bk_cfg", cfg); levels = readLevels(f); save("bk_levels", levels); toast("Sparat"); show({ name: "menu" });
 }
@@ -942,7 +957,7 @@ function vStation({ last }) {
   return `<div class="armed"><div class="confirm-icon big-icon"><i></i><i></i><span>📡</span></div>
     <h2>${reader ? "Blippa kortet här" : "Tryck Starta NFC"}</h2>
     <p>${reader ? "Saldot visas på skärmen." : "Läsarläget är på, men NFC måste startas efter att sidan laddats."}</p>
-    ${r ? `<p><span class="what">Väntar på kort nr ${r.n}: ${ACT_TEXT[r.act]}</span></p><p><small>Blippa samma kort igen för att bekräfta.</small></p>`
+    ${r ? `<p><span class="what">Väntar på kort nr ${r.n}: ${actText(r.act)}</span></p><p><small>Blippa samma kort igen för att bekräfta.</small></p>`
         : last ? `<p><small>Senast: ${esc(last)}</small></p>` : ""}
     <p><small>${esc(syncInfo || "")}</small></p></div>`;
 }
@@ -978,20 +993,19 @@ function vScreen() {
     <h2>${{ bad: "Kortet stämmer inte", blank: "Kortet är tomt", retry: "Det blev inte läst" }[scr.status]}</h2>
     <p>${scr.status === "retry" ? "Blippa igen och håll kvar kortet tills mobilen vibrerar." : "Gå till din lärare med kortet."}</p></div>${foot}`;
   if (scr.mode === "confirm") return `<div class="armed"><div class="confirm-icon big-icon"><i></i><i></i><span>📲</span></div>
-    <h2>Blippa kortet igen för att bekräfta</h2><p><span class="what">${ACT_TEXT[scr.act]}</span></p>
+    <h2>Blippa kortet igen för att bekräfta</h2><p><span class="what">${actText(scr.act)}</span></p>
     <p><small>Kort nr ${scr.scan.n}. Håll kvar kortet tills mobilen vibrerar.</small></p>${countdown()}
     <button onclick="cancelChoice('${scr.reqId}')">Ångra</button></div>${foot}`;
   if (scr.mode === "card") {
     const { st, did, note } = scr.scan, next = levels[st.l];
-    return `${did ? `<div class="banner">✓ Klart: ${ACT_TEXT[did]}</div>` : ""}
-      ${scr.failed ? `<div class="note">Det gick inte. Saldot räcker inte till det.</div>` : ""}
+    return `${did ? `<div class="banner">✓ Klart: ${actText(did)}</div>` : ""}
+      ${scr.failed ? `<div class="note">Det gick inte. Stjärnorna räcker inte till det.</div>` : ""}
       ${note ? `<div class="note">${esc(note)}</div>` : ""}
       <div class="split"><div>${hero(st)}
-      <div class="tiles">${statTile(st.s, "⭐", "stickers")}${statTile(st.e, "🧽", "sudd")}${statTile(st.p, "✏️", "pennor")}</div>
-      ${worthLine(st)}</div>
+      <div class="tiles">${statTile(st.s, "⭐", "stjärnor")}${statTile(st.e, "🧽", "köpta sudd")}${statTile(st.p, "✏️", "köpta pennor")}</div></div>
       <div class="panel"><h3>Vad vill du göra?</h3><div class="choices">
-        <button onclick="choose('p-1')" ${st.p < 1 ? "disabled" : ""}>✏️ Hämta en penna</button>
-        <button onclick="choose('e-1')" ${st.e < 1 ? "disabled" : ""}>🧽 Hämta ett sudd</button>
+        <button onclick="choose('buyp')" ${st.s < cfg.cp ? "disabled" : ""}>${quickLabel(["buy", "p"])}</button>
+        <button onclick="choose('buye')" ${st.s < cfg.ce ? "disabled" : ""}>${quickLabel(["buy", "e"])}</button>
         ${st.g && next ? `<button onclick="choose('up')" ${st.s < st.g ? "disabled" : ""}>⬆️ Uppgradera till ${esc(next.name)} (−${st.g} ⭐)</button>` : ""}
         <button class="primary" onclick="setScr({mode:'idle'})">Klar</button></div></div></div>`;
   }

@@ -695,6 +695,7 @@ const ghCall = (method, body, etag) => fetch(`https://api.github.com/repos/${gh.
 async function ghProblem(res) {            // säg vad som är fel och vad man ska göra, inte bara att det inte gick
   let why = ""; try { why = (await res.json()).message || ""; } catch {}
   if (/rate limit/i.test(why)) return new Error("GitHub tar en paus för många frågor. Försöker igen om en stund.");
+  if (role) return new Error("Länken som skärmen kopplades med gäller inte. Gör en ny på adminmobilen (Meny → Register och enheter → Lägg till en enhet → En skärm) och öppna den här.");
   if (res.status === 401) return new Error("Koden som är sparad här är fel eller gäller inte längre. Tryck Byt kod och skapa en ny.");
   return new Error("Koden har inte rätt att använda registret. Tryck Byt kod och skapa en ny via länken." + (why ? " (GitHub: " + why + ")" : ""));
 }

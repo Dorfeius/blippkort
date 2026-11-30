@@ -170,6 +170,8 @@
   #holdBtn span { position:relative; }
   #holdFill { position:absolute; inset:0; background:var(--accent); transform:scaleX(0); transform-origin:0 50%; }
   #holdBtn.holding #holdFill { transform:scaleX(1); transition:transform 3s linear !important; }
+  #update { position:fixed; left:12px; right:12px; top:10px; z-index:60; background:var(--ok); color:#fff; box-shadow:0 6px 18px rgba(0,0,0,.25); }
+  #update[hidden] { display:none; }
   #fsBtn.on { background:var(--accent); color:#fff; box-shadow:0 4px 0 var(--accent-d); }
   @media (prefers-reduced-motion: reduce) { *:not(.count i) { animation:none !important; transition:none !important; } }
 </style>
@@ -185,6 +187,7 @@
   <button id="adminBtn">Admin</button>
 </header>
 <main id="app"></main>
+<button id="update" hidden onclick="location.reload()">🔄 Ny version finns. Tryck här för att uppdatera.</button>
 <div id="msg"></div>
 <!-- Pekspärr i läsarläge: mobilen ligger med skärmen nedåt, så inga tryck ska gå fram. Enda vägen ut är att hålla in knappen. -->
 <div id="shield" hidden>
@@ -195,6 +198,7 @@
 "use strict";
 /* Saldot ligger på själva kortet. Sidan har ingen server och skickar ingenting någonstans.
    Admin-mobilen sparar hemlig nyckel, pennnivåer och en namnlös kopia per kortnummer lokalt. */
+const BUILD = "2026-11-30.1404";                      // sätts vid publicering; enheter jämför den med det som ligger ute
 const MIME = "application/x-bk";
 const DEFAULT_SHOP = [{ icon: "✏️", name: "Penna", price: 1 }, { icon: "🧽", name: "Sudd", price: 2 }, { icon: "🖊️", name: "Deluxepenna", price: 6 }];
 // den första butiken (med Stiftpenna, Gelpenna, Guldpenna) byts ut om ingen har ändrat i den
@@ -633,7 +637,8 @@ function vMenu() {
     <button onclick="document.querySelector('#imp').click()">Läs in kopia</button>
     <input id="imp" type="file" accept="application/json" hidden onchange="importBackup(this)">
     <button class="danger" onclick="logout()">Ta bort admin från den här enheten</button></div>
-    <p class="muted">Registret innehåller bara kortnummer och saldon, inga namn. Nyckeln behövs om du byter mobil: skriv upp den.</p></div>
+    <p class="muted">Registret innehåller bara kortnummer och saldon, inga namn. Nyckeln behövs om du byter mobil: skriv upp den.</p>
+    <p class="muted" style="margin-bottom:0">Version ${BUILD}</p></div>
     <button onclick="show({name:'wait'})">Tillbaka</button>`;
 }
 function vList() {
@@ -979,6 +984,7 @@ function vStation({ last }) {
     <p>${reader ? "Saldot visas på skärmen." : "Läsarläget är på, men NFC måste startas efter att sidan laddats."}</p>
     ${r ? `<p><span class="what">Väntar på kort nr ${r.n}: ${actText(r.act)}</span></p><p><small>Blippa samma kort igen för att bekräfta.</small></p>`
         : last ? `<p><small>Senast: ${esc(last)}</small></p>` : ""}
+    ${stale ? `<p><span class="what">Ny version finns. Lås upp och ladda om sidan.</span></p>` : ""}
     <p><small>${esc(syncInfo || "")}</small></p></div>`;
 }
 
@@ -1076,6 +1082,30 @@ document.addEventListener("fullscreenchange", () => {   // lämnar man helskärm
   if (!document.fullscreenElement && kiosk && document.fullscreenEnabled) toggleKiosk();
 });
 document.addEventListener("visibilitychange", keepAwake);
+
+// ---------- håll alla enheter på samma version ----------
+// En skärm eller läsare som står på länge laddas aldrig om av sig själv och kan då visa gammalt innehåll.
+let stale = false;
+async function checkVersion() {
+  try {
+    const res = await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) return;
+    const m = /const BUILD = "([^"]+)"/.exec(await res.text());
+    if (!m || m[1] === BUILD) return;
+    stale = true;
+    if (busy || pending) return;                       // mitt i något: försök vid nästa koll
+    if (role) {                                        // skärmen uppdaterar sig själv när ingen använder den
+      if (scr.mode !== "idle") return;
+      try { sessionStorage.setItem("bk_awake", kiosk ? "1" : ""); } catch {}
+      return location.reload();
+    }
+    if (station) { if (view.name === "station") show(view); return; }
+    $("#update").hidden = false;
+  } catch {}
+}
+setInterval(checkVersion, 90000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkVersion(); });
+try { if (sessionStorage.getItem("bk_awake")) { sessionStorage.removeItem("bk_awake"); kiosk = true; paintKiosk(); keepAwake(); } } catch {}
 
 useLink();
 show({ name: station && secret ? "station" : role ? "screen" : "wait" });

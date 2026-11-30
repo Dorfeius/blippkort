@@ -146,11 +146,28 @@
   .bank-bal { position:relative; z-index:1; display:flex; align-items:baseline; gap:10px; line-height:1; }
   .bank-bal b { font-size:76px; font-weight:900; letter-spacing:-3px; } .bank-bal span { font-size:22px; font-weight:800; opacity:.9; }
   .bank-stars { position:relative; z-index:1; display:flex; flex-wrap:wrap; gap:4px; line-height:1.1; margin-top:10px; align-items:center; }
-  .bank-stars span { filter:grayscale(1) brightness(2.4); opacity:.3; }
-  .bank-stars .full { filter:none; opacity:1; animation:pop .4s cubic-bezier(.2,1.6,.4,1) both; }
+  .bank-stars span { animation:pop .4s cubic-bezier(.2,1.6,.4,1) both; }
   .bank-stars small { font-size:18px; font-weight:800; margin-left:6px; }
   .bank-goal { position:relative; z-index:1; margin-top:8px; font-weight:600; }
-  .still .bank-stars .full { animation:none; }
+  .still .bank-stars span { animation:none; }
+  /* skärmen: kortet och butiken, inget annat */
+  .kiosk { display:grid; gap:18px; }
+  .tshop { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:14px; }
+  .tshop button { display:flex; flex-direction:column; align-items:center; gap:6px; padding:22px 12px 18px; border-radius:26px;
+                  box-shadow:0 5px 0 var(--line), var(--shadow); animation:pop .4s cubic-bezier(.2,1.4,.4,1) both; }
+  .tshop button:nth-child(2) { animation-delay:.05s; } .tshop button:nth-child(3) { animation-delay:.1s; } .tshop button:nth-child(n+4) { animation-delay:.15s; }
+  .tshop button:disabled { opacity:.35; box-shadow:none; }
+  .tshop-i { font-size:54px; line-height:1.1; } .tshop-n { font-size:21px; font-weight:900; }
+  .tshop-p { background:var(--accent); color:#fff; padding:4px 14px; border-radius:999px; font-size:18px; font-weight:900; margin-top:4px; }
+  .tshop button:disabled .tshop-p { background:var(--muted); }
+  .kiosk-done { margin-top:16px; width:100%; font-size:19px; padding:14px; }
+  @media (min-width: 900px) {
+    .kiosk { grid-template-columns:minmax(0, 5fr) minmax(0, 6fr); align-items:center; min-height:calc((100vh - 150px) / 1.35); }
+    .kiosk .bank { padding:28px 30px 32px; margin:0; }
+    .kiosk .bank-bal b { font-size:120px; } .kiosk .bank-bal span { font-size:30px; }
+    .kiosk .bank-stars { font-size:38px !important; margin-top:14px; }
+  }
+  @media (min-width: 1400px) { .kiosk { min-height:calc((100vh - 150px) / 1.6); } }
   .bank-adj { position:relative; z-index:1; display:flex; gap:10px; margin-top:16px; align-items:center; }
   .bank-adj button { background:rgba(255,255,255,.2); color:#fff; box-shadow:none; min-width:64px; font-size:20px; }
   .bank-adj .badge { position:static; font-size:20px; background:#fff; color:#4a2fd1; box-shadow:none; order:9; margin-left:auto; }
@@ -198,7 +215,7 @@
 "use strict";
 /* Saldot ligger på själva kortet. Sidan har ingen server och skickar ingenting någonstans.
    Admin-mobilen sparar hemlig nyckel, pennnivåer och en namnlös kopia per kortnummer lokalt. */
-const BUILD = "2026-11-30.1404";                      // sätts vid publicering; enheter jämför den med det som ligger ute
+const BUILD = "2026-11-30.1416";                      // sätts vid publicering; enheter jämför den med det som ligger ute
 const MIME = "application/x-bk";
 const DEFAULT_SHOP = [{ icon: "✏️", name: "Penna", price: 1 }, { icon: "🧽", name: "Sudd", price: 2 }, { icon: "🖊️", name: "Deluxepenna", price: 6 }];
 // den första butiken (med Stiftpenna, Gelpenna, Guldpenna) byts ut om ingen har ändrat i den
@@ -464,15 +481,10 @@ function armAdding() { clearTimeout(addTimer); addTimer = setTimeout(() => { if 
 function startAdding() { adding = true; view = { name: "wait" }; armAdding(); show(view); }
 function stopAdding(quiet) { adding = false; wantN = null; clearTimeout(addTimer); if (!quiet) show({ name: "wait" }); }
 
-// Saldot som stjärnor man kan räkna: fyllda = det man har, tomma = det som saknas till nästa vara man inte har råd med.
+// Saldot som stjärnor man kan räkna: en stjärna per stjärna, inget annat.
 function starRow(s) {
-  const goal = cfg.shop.filter((it) => it.price > s).sort((a, b) => a.price - b.price)[0];
-  const slots = Math.min(goal ? goal.price : s, 30), shown = Math.min(s, 30);
-  const size = slots <= 6 ? 34 : slots <= 10 ? 27 : slots <= 16 ? 22 : 17;
-  const stars = Array.from({ length: slots }, (_, i) => `<span class="${i < shown ? "full" : ""}">⭐</span>`).join("");
-  const text = goal ? `<b>${goal.price - s}</b> kvar till <b>${esc(goal.name)}</b>` : cfg.shop.length ? "Du har råd med allt i butiken!" : "";
-  return `<div class="bank-stars" style="font-size:${size}px">${stars}${s > 30 ? `<small>+${s - 30}</small>` : ""}</div>
-    ${text ? `<div class="bank-goal">${text}</div>` : ""}`;
+  const shown = Math.min(s, 40), size = shown <= 6 ? 34 : shown <= 10 ? 28 : shown <= 18 ? 22 : 17;
+  return shown ? `<div class="bank-stars" style="font-size:${size}px">${"<span>⭐</span>".repeat(shown)}${s > 40 ? `<small>+${s - 40}</small>` : ""}</div>` : "";
 }
 function bankCard(st, extra = "") {
   return `<div class="bank"><div class="bank-top"><span>BLIPPKORT</span><span class="chip">Kort nr ${st.n}</span></div>
@@ -481,11 +493,17 @@ function bankCard(st, extra = "") {
     <div class="bank-bal"><b>${st.s}</b><span>${st.s === 1 ? "stjärna" : "stjärnor"}</span></div>${starRow(st.s)}${extra}</div>`;
 }
 // Butiken: fn = namn på funktionen som anropas vid köp, eller tomt för bara visning
+// Skärmens butik: stora brickor som är lätta att träffa
+function shopTiles(s) {
+  return `<div class="tshop">${cfg.shop.map((it, i) => `<button onclick="chooseItem(${i})" ${s >= it.price ? "" : "disabled"}>
+    <span class="tshop-i">${esc(it.icon || "🎁")}</span><span class="tshop-n">${esc(it.name)}</span>
+    <span class="tshop-p">${it.price} ⭐</span></button>`).join("")}</div>`;
+}
 function shopList(s, fn) {
   return `<div class="panel"><h3>Köp med stjärnor</h3><div class="shop">${cfg.shop.map((it, i) => {
     const can = s >= it.price;
     const inner = `<span class="shop-i">${esc(it.icon || "🎁")}</span><span class="shop-n">${esc(it.name)}</span>
-      <span class="shop-p">${can || !fn ? "" : `<small>saknas ${it.price - s}</small> `}${it.price} ⭐</span>`;
+      <span class="shop-p">${it.price} ⭐</span>`;
     return fn ? `<button onclick="${fn}(${i})" ${can ? "" : "disabled"}>${inner}</button>` : `<div class="${can ? "" : "off"}">${inner}</div>`;
   }).join("") || `<p class="muted">Butiken är tom.</p>`}</div></div>`;
 }
@@ -1015,7 +1033,7 @@ function cancelChoice(id) {
   setScr({ mode: "idle" });
 }
 function vScreen() {
-  const foot = `<p class="muted center" style="margin-top:18px">${esc(syncInfo || "")}</p>`;
+  const foot = syncInfo && !syncInfo.startsWith("Synkat") ? `<p class="muted center" style="margin-top:18px">${esc(syncInfo)}</p>` : "";   // visa bara när något är fel
   if (scr.mode === "msg") return `<div class="panel warn center"><div class="big">${scr.status === "retry" ? "✋" : "🙋"}</div>
     <h2>${{ bad: "Kortet stämmer inte", blank: "Kortet är tomt", retry: "Det blev inte läst" }[scr.status]}</h2>
     <p>${scr.status === "retry" ? "Blippa igen och håll kvar kortet tills mobilen vibrerar." : "Gå till din lärare med kortet."}</p></div>${foot}`;
@@ -1028,9 +1046,9 @@ function vScreen() {
     return `${did ? `<div class="banner">✓ Klart: ${esc(actText(did))}</div>` : ""}
       ${scr.failed ? `<div class="note">Det gick inte. Stjärnorna räcker inte till det.</div>` : ""}
       ${note ? `<div class="note">${esc(note)}</div>` : ""}
-      <div class="split"><div>${bankCard(st)}
-        <button class="primary" style="width:100%;font-size:20px;padding:16px" onclick="setScr({mode:'idle'})">Klar</button></div>
-      ${shopList(st.s, "chooseItem")}</div>`;
+      <div class="kiosk"><div class="kiosk-card">${bankCard(st)}</div>
+        <div class="kiosk-shop">${shopTiles(st.s)}
+          <button class="kiosk-done" onclick="setScr({mode:'idle'})">Klar</button></div></div>`;
   }
   return `<div class="panel center wait"><div class="pulse"><i></i><i></i><i></i><span>🪪</span></div>
     <h2>Blippa ditt kort mot läsaren</h2><p class="muted">Ditt saldo visas här.</p></div>${foot}`;

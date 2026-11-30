@@ -144,7 +144,13 @@
                background:linear-gradient(135deg,#ffe08a,#e2a93b); box-shadow:inset 0 0 0 2px rgba(0,0,0,.12); }
   .bank-label { position:relative; z-index:1; font-size:14px; text-transform:uppercase; letter-spacing:2px; opacity:.8; }
   .bank-bal { position:relative; z-index:1; display:flex; align-items:baseline; gap:10px; line-height:1; }
-  .bank-bal b { font-size:84px; font-weight:900; letter-spacing:-3px; } .bank-bal span { font-size:44px; }
+  .bank-bal b { font-size:76px; font-weight:900; letter-spacing:-3px; } .bank-bal span { font-size:22px; font-weight:800; opacity:.9; }
+  .bank-stars { position:relative; z-index:1; display:flex; flex-wrap:wrap; gap:4px; line-height:1.1; margin-top:10px; align-items:center; }
+  .bank-stars span { filter:grayscale(1) brightness(2.4); opacity:.3; }
+  .bank-stars .full { filter:none; opacity:1; animation:pop .4s cubic-bezier(.2,1.6,.4,1) both; }
+  .bank-stars small { font-size:18px; font-weight:800; margin-left:6px; }
+  .bank-goal { position:relative; z-index:1; margin-top:8px; font-weight:600; }
+  .still .bank-stars .full { animation:none; }
   .bank-adj { position:relative; z-index:1; display:flex; gap:10px; margin-top:16px; align-items:center; }
   .bank-adj button { background:rgba(255,255,255,.2); color:#fff; box-shadow:none; min-width:64px; font-size:20px; }
   .bank-adj .badge { position:static; font-size:20px; background:#fff; color:#4a2fd1; box-shadow:none; order:9; margin-left:auto; }
@@ -190,8 +196,10 @@
 /* Saldot ligger på själva kortet. Sidan har ingen server och skickar ingenting någonstans.
    Admin-mobilen sparar hemlig nyckel, pennnivåer och en namnlös kopia per kortnummer lokalt. */
 const MIME = "application/x-bk";
-const DEFAULT_SHOP = [{ icon: "✏️", name: "Penna", price: 1 }, { icon: "🧽", name: "Sudd", price: 2 },
-  { icon: "🖊️", name: "Stiftpenna", price: 5 }, { icon: "🖋️", name: "Gelpenna", price: 10 }, { icon: "🏆", name: "Guldpenna", price: 15 }];
+const DEFAULT_SHOP = [{ icon: "✏️", name: "Penna", price: 1 }, { icon: "🧽", name: "Sudd", price: 2 }, { icon: "🖊️", name: "Deluxepenna", price: 6 }];
+// den första butiken (med Stiftpenna, Gelpenna, Guldpenna) byts ut om ingen har ändrat i den
+const OLD_SHOP = '[{"icon":"✏️","name":"Penna","price":1},{"icon":"🧽","name":"Sudd","price":2},{"icon":"🖊️","name":"Stiftpenna","price":5},{"icon":"🖋️","name":"Gelpenna","price":10},{"icon":"🏆","name":"Guldpenna","price":15}]';
+const fixShop = () => { if (!Array.isArray(cfg.shop) || JSON.stringify(cfg.shop) === OLD_SHOP) cfg.shop = DEFAULT_SHOP; };
 const ICON = { s: "⭐", e: "🧽", p: "✏️" };
 const PEND_MS = 40000;                                // så länge väntar en ändring på sitt blipp
 const $ = (s) => document.querySelector(s);
@@ -209,7 +217,7 @@ const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 let secret = load("bk_key", null);        // satt = den här mobilen är admin
 let cfg = { ss: 4, ...load("bk_cfg", {}) };   // ss: stjärnor på nya kort, shop: det som går att köpa
-if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP;
+fixShop();
 let bonus = load("bk_bonus", {});         // väntande ändringar: kortnummer -> [{ id, k: fält, a: antal, t: text }], läggs på vid nästa blipp
 for (const list of Object.values(bonus)) for (const g of list) { g.id = g.id || rid(); g.k = g.k || "s"; }
 let done = load("bk_done", []);           // id:n på väntande ändringar som redan förts över eller tagits bort
@@ -452,11 +460,21 @@ function armAdding() { clearTimeout(addTimer); addTimer = setTimeout(() => { if 
 function startAdding() { adding = true; view = { name: "wait" }; armAdding(); show(view); }
 function stopAdding(quiet) { adding = false; wantN = null; clearTimeout(addTimer); if (!quiet) show({ name: "wait" }); }
 
+// Saldot som stjärnor man kan räkna: fyllda = det man har, tomma = det som saknas till nästa vara man inte har råd med.
+function starRow(s) {
+  const goal = cfg.shop.filter((it) => it.price > s).sort((a, b) => a.price - b.price)[0];
+  const slots = Math.min(goal ? goal.price : s, 30), shown = Math.min(s, 30);
+  const size = slots <= 6 ? 34 : slots <= 10 ? 27 : slots <= 16 ? 22 : 17;
+  const stars = Array.from({ length: slots }, (_, i) => `<span class="${i < shown ? "full" : ""}">⭐</span>`).join("");
+  const text = goal ? `<b>${goal.price - s}</b> kvar till <b>${esc(goal.name)}</b>` : cfg.shop.length ? "Du har råd med allt i butiken!" : "";
+  return `<div class="bank-stars" style="font-size:${size}px">${stars}${s > 30 ? `<small>+${s - 30}</small>` : ""}</div>
+    ${text ? `<div class="bank-goal">${text}</div>` : ""}`;
+}
 function bankCard(st, extra = "") {
   return `<div class="bank"><div class="bank-top"><span>BLIPPKORT</span><span class="chip">Kort nr ${st.n}</span></div>
     <div class="bank-chip"></div>
     <div class="bank-label">Saldo</div>
-    <div class="bank-bal"><b>${st.s}</b><span>⭐</span></div>${extra}</div>`;
+    <div class="bank-bal"><b>${st.s}</b><span>${st.s === 1 ? "stjärna" : "stjärnor"}</span></div>${starRow(st.s)}${extra}</div>`;
 }
 // Butiken: fn = namn på funktionen som anropas vid köp, eller tomt för bara visning
 function shopList(s, fn) {
@@ -701,7 +719,7 @@ function mergeData(r) {                    // slå ihop registret med det som fi
   bonus = queue;
   const seen = new Set();
   log = [...(r.log || []), ...log].filter((e) => !seen.has(e.id) && seen.add(e.id)).sort((a, b) => a.ts - b.ts).slice(-300);
-  if ((r.cfgTs || 0) > cfgTs && r.cfg) { cfg = { ...cfg, ...r.cfg }; cfgTs = r.cfgTs; if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP; }
+  if ((r.cfgTs || 0) > cfgTs && r.cfg) { cfg = { ...cfg, ...r.cfg }; cfgTs = r.cfgTs; fixShop(); }
   if (r.scan && (!scan || r.scan.at > scan.at)) scan = r.scan;
   if (r.req && (!req || r.req.at > req.at)) req = r.req;
   quietSave = true; save("bk_scan", scan); save("bk_req", req);
@@ -888,7 +906,7 @@ async function importBackup(input) {
     if (!data.cards || typeof data.cards !== "object") throw 0;
     if (!confirm("Ersätta mobilens kopia med filen?")) return;
     backup = data.cards; cfg = { ...cfg, ...data.cfg }; bonus = data.bonus || {};
-    if (!Array.isArray(cfg.shop)) cfg.shop = DEFAULT_SHOP;
+    fixShop();
     save("bk_cards", backup); save("bk_cfg", cfg); save("bk_bonus", bonus);
     toast("Kopian är inläst"); show({ name: "list" });
   } catch { toast("Filen gick inte att läsa"); }
